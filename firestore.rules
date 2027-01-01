@@ -1,0 +1,86 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Check whether the signed-in user is an admin.
+    function isAdmin() {
+      return request.auth != null &&
+        exists(
+          /databases/$(database)/documents/admins/$(request.auth.uid)
+        );
+    }
+
+    // Properties collection
+    match /properties/{propertyId} {
+
+      // Public visitors can read published properties.
+      // Admins can read all properties.
+      allow read: if isAdmin() ||
+        resource.data.published == true;
+
+      // Only admins can create, update or delete properties.
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Enquiries collection
+    match /enquiries/{enquiryId} {
+
+      // Visitors can submit enquiries with validated fields.
+      allow create: if
+        request.resource.data.keys().hasAll([
+          'name',
+          'phone',
+          'email',
+          'message',
+          'propertyId',
+          'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'name',
+          'phone',
+          'email',
+          'message',
+          'propertyId',
+          'createdAt'
+        ]) &&
+        request.resource.data.name is string &&
+        request.resource.data.name.size() >= 2 &&
+        request.resource.data.name.size() <= 80 &&
+        request.resource.data.phone is string &&
+        request.resource.data.phone.size() >= 7 &&
+        request.resource.data.phone.size() <= 20 &&
+        request.resource.data.email is string &&
+        request.resource.data.email.size() <= 254 &&
+        request.resource.data.email.matches(
+          '^[^@]+@[^@]+\\.[^@]+$'
+        ) &&
+        request.resource.data.message is string &&
+        request.resource.data.message.size() >= 10 &&
+        request.resource.data.message.size() <= 2000 &&
+        (
+          request.resource.data.propertyId == null ||
+          request.resource.data.propertyId is string
+        ) &&
+        request.resource.data.createdAt is timestamp;
+
+      // Only admins can read and delete enquiries.
+      allow get, list, delete: if isAdmin();
+
+      // No enquiry editing.
+      allow update: if false;
+    }
+
+    // Admin accounts
+    match /admins/{adminId} {
+
+      // An admin can read only their own document.
+      allow get: if isAdmin() &&
+        request.auth.uid == adminId;
+
+      // No public listing or client-side admin creation/editing.
+      allow list, create, update, delete: if false;
+    }
+  }
+}
